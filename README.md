@@ -42,11 +42,14 @@ as `./yoke`:
 ./yoke help        # list the launcher's commands
 ```
 
-This creates `.venv/` in the repository root and installs everything into it.
+`install` creates `.venv/` in the repository root and installs everything into it.
+
+The launcher exits with the status of what it ran, so `./yoke test && git push`
+stops at a failing test.
 
 ## Configure
 
-Configuration is read from `yoke.config.json` in the working directory, or from
+Configuration is read from `yoke.config.json` in the repository root, or from
 the file named with `--config`. If `yoke.config.json` is missing it is created with
 the defaults on first run; a file named with `--config` must exist. An invalid file
 stops the harness with one line saying what is wrong.
@@ -78,6 +81,9 @@ and name it:
 ```
 ./yoke --config my.config.json
 ```
+
+The launcher can be started from any folder, but it runs in the repository root:
+a relative path, here or given to `./yoke test`, is read from there.
 
 ### Request settings
 
