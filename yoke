@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 
 # yoke: the launcher. Run it as ./yoke; each command runs in its own process.
+# Every path here is relative to the repo root, so it works from any folder.
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
+
+# The functions below end with the command whose exit status counts: it is the script's.
 
 yoke_clean () {
     # remove caches left by Python and pytest
@@ -9,26 +13,20 @@ yoke_clean () {
 }
 
 yoke_install () {
-    python3 -m venv .venv
-
-    source .venv/bin/activate
-
-    python -m pip install --upgrade pip
+    python3 -m venv .venv || return
+    source .venv/bin/activate || return
+    python -m pip install --upgrade pip || return
     python -m pip install -r requirements.txt -r requirements.dev.txt
-
-    deactivate
 }
 
 yoke_test () {
-    source .venv/bin/activate
+    source .venv/bin/activate || return
     python -m pytest -v "$@"
-    deactivate
 }
 
 yoke_harness () {
-    source .venv/bin/activate
+    source .venv/bin/activate || return
     python src/entrypoint.py "$@"
-    deactivate
 }
 
 yoke_usage () {
