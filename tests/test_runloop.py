@@ -5,7 +5,9 @@ import os
 import signal
 from collections.abc import Callable
 
+import httpx
 import pytest
+from ollama import ResponseError
 
 from config import YokeConfig
 from fakes import FakeAsyncClient, Wait, chunk, listed_model, reply
@@ -130,3 +132,28 @@ async def test_unknown_command_is_reported(run, monkeypatch, console) -> None:
     scripted_input(monkeypatch, "frobnicate now", "exit")
     await run(FakeAsyncClient())
     assert "error: unknown command frobnicate" in console.text()
+
+
+@pytest.mark.parametrize(
+    "failure, message",
+    [
+        (ResponseError("model runner has crashed", 500), "error: ollama: model runner has crashed (status 500)"),
+        (httpx.ConnectError("refused"), "error: cannot reach ollama at localhost:11434"),
+    ],
+)
+async def test_a_server_error_in_a_dialog_drops_only_that_turn(run, monkeypatch, console, failure, message) -> None:
+    client = FakeAsyncClient(
+        streams=[reply(M, content="a1"), [chunk(M, content="half"), failure], reply(M, content="a3")]
+    )
+    scripted_input(monkeypatch, "dialog", "q1", "q2", "q3", "!exit", "exit")
+    await run(client)
+    assert message in console.text()
+    assert [m["content"] for m in client.chat_requests()[2].messages] == ["q1", "a1", "q3"]
+
+
+async def test_any_other_error_still_ends_the_dialog(run, monkeypatch, console) -> None:
+    client = FakeAsyncClient(streams=[[RuntimeError("a bug")], reply(M, content="x")])
+    scripted_input(monkeypatch, "dialog", "q1", "? q2", "exit")
+    await run(client)
+    assert "error: dialog failed: RuntimeError: a bug" in console.text()
+    assert client.chat_requests()[1].messages[-1]["content"] == "q2"

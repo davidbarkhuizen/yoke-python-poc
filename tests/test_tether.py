@@ -204,3 +204,47 @@ async def test_each_tool_round_gets_its_own_thinking_rule(console, capsys) -> No
     out = capsys.readouterr().out
     assert out.count(THINK) == 2
     assert all(line.startswith(("10 prompt", "20 tokens")) for line in out.splitlines() if "per second" in line)
+
+
+# -- incomplete replies (code review 2026-12-27, finding 3) ------------------------------
+
+from harness.command.commands.query import QueryCommand  # noqa: E402
+
+CUT_OFF = "the reply was cut off (length)"
+NO_FINAL_CHUNK = "the stream ended without a final chunk; the reply may be incomplete"
+
+
+@pytest.mark.parametrize(
+    "stream, problem",
+    [
+        ([chunk(M, content="1 2 3"), done(M, done_reason="length")], CUT_OFF),
+        ([chunk(M, content="1 2 3")], NO_FINAL_CHUNK),
+    ],
+)
+async def test_an_incomplete_reply_warns_is_marked_failed_and_is_saved(console, workdir, capsys, stream, problem) -> None:
+    rsp = await prompt_and_handle_tool_calls(
+        console, FakeAsyncClient(streams=[stream]), M, request(), max_tool_rounds=3
+    )
+    assert rsp.failed and rsp.failure_error == problem
+    assert capsys.readouterr().out.splitlines()[-1] == f"warning: {problem}"
+
+    command = QueryCommand(YokeConfig(), FakeAsyncClient(streams=[stream]), console)  # type: ignore[arg-type]
+    assert await command.execute(M, "count") is False
+    (output,) = (workdir / "user/query").rglob("output.md")
+    assert output.read_text() == "1 2 3"
+
+
+async def test_a_whole_reply_has_no_warning_and_is_not_failed(console, capsys) -> None:
+    client = FakeAsyncClient(streams=[reply(M, content="whole")])
+    rsp = await prompt_and_handle_tool_calls(console, client, M, request(), max_tool_rounds=3)
+    assert not rsp.failed
+    assert "warning" not in capsys.readouterr().out
+
+
+async def test_a_cut_off_round_still_gets_its_tool_calls_answered(console, capsys) -> None:
+    cut_off = [chunk(M, tool_calls=[tool_call("echo", {"text": "x"})]), done(M, done_reason="length")]
+    client = FakeAsyncClient(streams=[cut_off, reply(M, content="ok")])
+    rsp = await prompt_and_handle_tool_calls(console, client, M, request(), max_tool_rounds=3)
+    assert f"warning: {CUT_OFF}" in capsys.readouterr().out
+    assert not rsp.failed and rsp.content == "ok"
+    assert unanswered_tool_calls(rsp.message_history) == []

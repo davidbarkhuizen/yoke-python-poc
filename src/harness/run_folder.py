@@ -67,13 +67,20 @@ async def write_extracted_files(console, files: list[ExtractedTextFile], files_f
     return not_written
 
 
-async def save_run(console, rsp: RawPromptResponse, root: Path, now: datetime | None = None) -> Path:
+async def save_run(console, rsp: RawPromptResponse, root: Path, now: datetime | None = None) -> Path | None:
     """Write a run's results to a new run folder under `root` (W7), and return the folder.
+
+    If the folder can't be created, that is reported and None is returned: a failed save
+    never ends the command, so a dialog keeps its history.
 
     Extracted files that can't be written are reported and skipped; the rest are written.
     """
 
-    folder_path: Path = new_run_folder(root, now)
+    try:
+        folder_path: Path = new_run_folder(root, now)
+    except OSError as e:
+        display_error(console, f"could not save the run under {root}: {e}")
+        return None
     display_plain(console, f"run saved to {folder_path}")
 
     try:
@@ -106,7 +113,11 @@ async def save_run(console, rsp: RawPromptResponse, root: Path, now: datetime | 
         display_text_as_markdown(console, f"- {text_file.path}")
 
     files_folder_path: Path = folder_path / "files"
-    os.makedirs(files_folder_path, exist_ok=True)
+    try:
+        os.makedirs(files_folder_path, exist_ok=True)
+    except OSError as e:
+        display_error(console, f"could not write the extracted files to {files_folder_path}: {e}")
+        return folder_path
 
     await write_extracted_files(console, embedded_text_files, files_folder_path)
     return folder_path

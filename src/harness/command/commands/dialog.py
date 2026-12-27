@@ -3,11 +3,12 @@ from typing import Any
 
 from config import settings_for
 from harness.command.abstract import AbstractHarnessCommand
+from harness.command.command_logic import request_error_message
 from harness.interrupt import CANCELLED, read_line, run_interruptible
 from harness.run_folder import save_run
 from harness.tether import prompt_and_handle_tool_calls
 from harness.tool.tool_registry import load_tools
-from markdown.display import display_plain
+from markdown.display import display_error, display_plain
 from model.model import RawPromptRequest, RawPromptResponse, Tool, ToolTag
 
 
@@ -63,9 +64,16 @@ class DialogCommand(AbstractHarnessCommand):
                 message_history.clear()
                 continue
 
-            rsp = await run_interruptible(self._turn(model, utterance, tools, message_history))
+            # A turn that fails or is cancelled is dropped; the history stays as it was before it.
+            try:
+                rsp = await run_interruptible(self._turn(model, utterance, tools, message_history))
+            except Exception as e:
+                message: str | None = request_error_message(e, self.config.ollama)
+                if message is None:
+                    raise
+                display_error(self.console, message)
+                continue
             if rsp is CANCELLED:
-                # The turn is dropped; the history stays as it was before it.
                 display_plain(self.console, "cancelled")
                 continue
 
