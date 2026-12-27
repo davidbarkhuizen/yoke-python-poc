@@ -87,6 +87,51 @@ def test_launcher_passes_every_argument_to_the_harness(tmp_path: Path) -> None:
     assert result.stdout.strip() == "['--config', 'x']"
 
 
+def test_unknown_keys_warn_at_every_level_and_the_harness_starts(workdir: Path, monkeypatch, capsys) -> None:
+    import entrypoint
+
+    async def fake_yoke(config) -> None:
+        pass
+
+    monkeypatch.setattr(entrypoint, "yoke", fake_yoke)
+    (workdir / "c.json").write_text(
+        json.dumps(
+            {
+                "ollama": {"read_timeout": 5},
+                "models": {"*": {"numctx": 8192, "temperature": 0.1}},
+                "harnes": {},
+            }
+        )
+    )
+    assert main(["--config", "c.json"]) == 0
+    assert capsys.readouterr().err.splitlines() == [
+        "warning: c.json: unknown key harnes; it has no effect",
+        "warning: c.json: ollama: unknown key read_timeout; it has no effect",
+        "warning: c.json: models['*']: unknown key numctx; it has no effect",
+        "warning: c.json: models['*']: unknown key temperature; it has no effect",
+    ]
+
+
+def test_the_shipped_config_gives_no_warnings(capsys) -> None:
+    from config import load_config_from_json_file
+
+    load_config_from_json_file(str(REPO / "yoke.config.json"))
+    assert capsys.readouterr().err == ""
+
+
+def test_a_folder_as_the_config_exits_2_with_one_line(workdir: Path, capsys) -> None:
+    (workdir / "folder").mkdir()
+    assert main(["--config", "folder"]) == 2
+    assert capsys.readouterr().err == "folder can't be read: Is a directory\n"
+
+
+def test_a_config_that_is_not_utf8_exits_2_with_one_line(workdir: Path, capsys) -> None:
+    (workdir / "c.json").write_bytes(b'{"ollama": {"host": "\xff"}}')
+    assert main(["--config", "c.json"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("c.json is not valid UTF-8:") and err.count("\n") == 1
+
+
 def test_shipped_config_equals_the_defaults() -> None:
     from dataclasses import asdict
 

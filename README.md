@@ -52,7 +52,8 @@ stops at a failing test.
 Configuration is read from `yoke.config.json` in the repository root, or from
 the file named with `--config`. If `yoke.config.json` is missing it is created with
 the defaults on first run; a file named with `--config` must exist. An invalid file
-stops the harness with one line saying what is wrong.
+stops the harness with one line saying what is wrong. A key it doesn't know, such as
+a misspelled one, gets a `warning:` line and has no effect.
 
 The defaults are defined in one place, `src/config.py`, and the shipped
 `yoke.config.json` is a copy of them (a test checks that the two agree). The
@@ -237,7 +238,8 @@ Task names may be nested (any directory under `system/task/` containing a
    [Request settings](#request-settings)), with the task's own
    `system/task/<task-name>/settings.json` over them field by field, if it has
    one: e.g. `{"num_ctx": 65536}` or `{"think": false, "options": {"temperature": 0.2}}`.
-   A bad `settings.json` stops that task with one `error:` line.
+   A bad `settings.json` stops that task with one `error:` line; an unknown key in
+   it gets a `warning:` line.
 4. Writes the response into a timestamped run folder (see [Output](#output)).
 
 Task templates included in this repository:

@@ -7,6 +7,7 @@ for a task, from `system/task/<task>/settings.json` (K10), merged field by field
 """
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,13 @@ def check_request_settings(settings: RequestSettings, where: str) -> list[str]:
     ]
 
 
+def unknown_key_warnings(data: Mapping[str, Any], data_class: type, where: str) -> list[str]:
+    """A warning for each key of `data` that `data_class` has no field for: it is dropped, so it has no effect."""
+    known: set[str] = {f.name for f in fields(data_class)}
+    lead: str = f"{where}: " if where else ""
+    return [f"{lead}unknown key {key}; it has no effect" for key in data if key not in known]
+
+
 def request_settings_from_dict(data: Any, where: str) -> tuple[RequestSettings, list[str]]:
     """Parse and check one settings entry. Raises SettingsError; returns the settings and any warnings."""
     if not isinstance(data, dict):
@@ -83,7 +91,7 @@ def request_settings_from_dict(data: Any, where: str) -> tuple[RequestSettings, 
         settings = from_dict(data_class=RequestSettings, data=data)
     except DaciteError as e:
         raise SettingsError(f"{where}: {e}") from e
-    return settings, check_request_settings(settings, where)
+    return settings, unknown_key_warnings(data, RequestSettings, where) + check_request_settings(settings, where)
 
 
 def settings_for_model(models: dict[str, RequestSettings], model: str) -> RequestSettings:
@@ -114,6 +122,8 @@ def load_task_settings(system_root: Path, task: str) -> tuple[RequestSettings | 
         return None, []
     except OSError as e:
         raise SettingsError(f"{path}: {e}") from e
+    except UnicodeDecodeError as e:
+        raise SettingsError(f"{path} is not valid UTF-8: {e}") from e
 
     try:
         data: Any = json.loads(text)
