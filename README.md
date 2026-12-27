@@ -273,6 +273,16 @@ Ctrl-C), and is shown only on a terminal: piped output gets none of it. When the
 model had to be loaded first, the token counts are followed by
 `model loaded in N seconds`.
 
+When a conversation has used 80% of the model's context, a line says so:
+
+```
+context: 27,900 of 32,768 tokens used; older messages will be dropped when it is full
+```
+
+Ollama drops the oldest messages without a word, so a long `dialog` starts to forget
+its beginning; `!new` starts again with an empty context. The count comes after each
+reply, so a single very large message can push others out before the line appears.
+
 A reply that isn't whole gets a line after the token counts, and the run is saved but
 marked failed:
 
@@ -285,7 +295,7 @@ Each run folder may contain:
 | File | Contents |
 | --- | --- |
 | `output.md` | The model's response text |
-| `thinking.md` | The model's reasoning trace, when the model emits one |
+| `thinking.md` | The model's reasoning trace for its last reply, when it emits one; earlier tool rounds' are in `message_history.json` |
 | `message_history.json` | The full message list for the exchange |
 | `stats.json` | Timing and token counts for the run, and under `request` the settings it was sent with (`null` = not sent) |
 | `files/` | Text files extracted from fenced code blocks in `output.md` |
@@ -343,6 +353,10 @@ result and can recover. A request may make at most `harness.max_tool_rounds`
 rounds of tool calls (default 10); at the limit every pending call is answered
 with an error, the model is asked once more with no tools, and the run is marked
 failed.
+
+The model is sent at most the first 16,000 characters of a tool's result, with a note
+when it was cut, so that one large result can't push the question out of the context.
+`call-tool` always shows the whole result.
 
 The model sees each tool's schema, which Ollama builds from the function's
 signature and the `Args:` section of its docstring; a test checks that every tool

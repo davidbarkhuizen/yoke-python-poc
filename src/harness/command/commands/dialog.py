@@ -79,5 +79,7 @@ class DialogCommand(AbstractHarnessCommand):
 
             message_history.clear()
             message_history.extend(rsp.message_history)
+            if rsp.context_nearly_full:
+                display_plain(self.console, "enter '!new' to start a new dialogue with an empty context")
 
         return True

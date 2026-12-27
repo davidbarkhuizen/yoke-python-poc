@@ -3,7 +3,7 @@ from typing import Any, Callable
 from ollama import AsyncClient, ChatResponse, Message
 
 from harness import raw_log
-from harness.model_check import check_request
+from harness.model_check import check_context, check_request
 from harness.tool.tool_logic import call_tool
 from harness.waiting import waiting_status
 from markdown.display import RESPONSE_RULE, THINKING_RULE, display_error, display_plain, rule
@@ -11,9 +11,16 @@ from model.model import ChatRole, PromptStats, RawPromptRequest, RawPromptRespon
 
 
 def new_message(
-    role: ChatRole, content: str, tool_calls: list[Message.ToolCall] | None = None, tool_name: str | None = None
+    role: ChatRole,
+    content: str,
+    tool_calls: list[Message.ToolCall] | None = None,
+    tool_name: str | None = None,
+    thinking: str | None = None,
 ) -> dict[str, Any]:
     core: dict[str, Any] = {"content": content, "role": role.value}
+
+    if thinking:
+        core["thinking"] = thinking
 
     if tool_calls is not None and len(tool_calls) > 0:
         core["tool_calls"] = tool_calls
@@ -133,6 +140,9 @@ async def prompt(
                 role=ChatRole.ASSISTANT,
                 content=rsp_content_text,
                 tool_calls=rsp_tool_calls,
+                # Within a tool loop the server puts this back into the prompt, so the model
+                # goes on from its own reasoning (code review 2026-12-27, finding 7).
+                thinking=rsp_thinking_text,
             )
         )
 
@@ -247,6 +257,23 @@ def tool_message(tool_call: Message.ToolCall, text: str) -> dict[str, Any]:
     return new_message(role=ChatRole.TOOL, tool_name=tool_call.function.name, content=text)
 
 
+MAX_TOOL_RESULT_CHARS: int = 16_000
+"""The most of one tool result the model is sent: about 4,000 tokens, an eighth of a 32k context."""
+
+
+def limited_tool_result(console, text: str) -> str:
+    """`text`, cut to MAX_TOOL_RESULT_CHARS with a note that says so.
+
+    One huge result could push the user's question out of the context, and the server
+    drops messages without saying so (code review 2026-12-27, finding 11).
+    """
+    if len(text) <= MAX_TOOL_RESULT_CHARS:
+        return text
+    note: str = f"cut to the first {MAX_TOOL_RESULT_CHARS:,} of {len(text):,} characters"
+    display_plain(console, f"note: the result sent to the model is {note}")
+    return f"{text[:MAX_TOOL_RESULT_CHARS]}\n[{note}]"
+
+
 async def prompt_and_handle_tool_calls(
     console,
     client: AsyncClient,
@@ -265,6 +292,7 @@ async def prompt_and_handle_tool_calls(
 
     await check_request(console, client, model, rq.settings)
     rsp: RawPromptResponse = await prompt(console, client, model, rq, show_waiting=show_waiting)
+    rsp.context_nearly_full = await check_context(console, client, model, rsp.stats)
 
     rounds: int = 0
     while len(rsp.tool_calls) > 0 and not rsp.failed:
@@ -299,7 +327,7 @@ async def prompt_and_handle_tool_calls(
 
         for tool_call in rsp.tool_calls:
             result: ToolResult = await call_tool(console, rq.tools, tool_call)
-            message_history.append(tool_message(tool_call, result.text))
+            message_history.append(tool_message(tool_call, limited_tool_result(console, result.text)))
         rounds += 1
 
         rsp = await prompt(
@@ -316,6 +344,7 @@ async def prompt_and_handle_tool_calls(
             tool_round=rounds,
             show_waiting=show_waiting,
         )
+        rsp.context_nearly_full = await check_context(console, client, model, rsp.stats)
 
     # Only now: marked any earlier, a cut-off round's tool calls would go unanswered.
     incomplete: str | None = incomplete_reply(rsp.stats)
