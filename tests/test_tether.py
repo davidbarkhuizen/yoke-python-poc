@@ -248,3 +248,69 @@ async def test_a_cut_off_round_still_gets_its_tool_calls_answered(console, capsy
     assert f"warning: {CUT_OFF}" in capsys.readouterr().out
     assert not rsp.failed and rsp.content == "ok"
     assert unanswered_tool_calls(rsp.message_history) == []
+
+
+# -- thinking between tool rounds (code review 2026-12-27, finding 7) ----------------------
+
+
+async def test_the_next_round_carries_the_thinking_of_the_last(console) -> None:
+    client = FakeAsyncClient(
+        streams=[
+            reply(M, thinking="I should call echo", tool_calls=[tool_call("echo", {"text": "x"})]),
+            reply(M, content="ok"),
+        ]
+    )
+    rsp = await prompt_and_handle_tool_calls(console, client, M, request(), max_tool_rounds=3)
+    (assistant,) = [m for m in client.chat_requests()[1].messages if m["role"] == "assistant"]
+    assert assistant["thinking"] == "I should call echo"
+    assert "thinking" not in rsp.message_history[-1]  # that reply had none
+
+
+# -- the size of the context (code review 2026-12-27, finding 11) --------------------------
+
+from fakes import running_model  # noqa: E402
+from harness import model_check, tether  # noqa: E402
+
+
+@pytest.mark.parametrize("used, shown", [(799, False), (800, True), (1000, True)])
+async def test_a_nearly_full_context_is_reported(console, used, shown) -> None:
+    stream = [chunk(M, content="a"), done(M, prompt_eval_count=used - 100, eval_count=100)]
+    client = FakeAsyncClient(streams=[stream], running=[running_model(M, 1000)])
+    rsp = await prompt_and_handle_tool_calls(console, client, M, request(), max_tool_rounds=3)
+    assert rsp.context_nearly_full is shown
+    assert (f"context: {used:,} of 1,000 tokens used" in console.text()) is shown
+
+
+async def test_no_context_line_when_ps_fails_or_never_answers(console, monkeypatch) -> None:
+    monkeypatch.setattr(model_check, "CONTEXT_CHECK_TIMEOUT_S", 0.05)
+
+    async def hangs():
+        await asyncio.sleep(30)
+
+    for broken in ("fails", "hangs"):
+        client = FakeAsyncClient(streams=[reply(M, content="a")], running=[running_model(M, 10)])
+        if broken == "fails":
+            client.errors["ps"] = ConnectionError("gone")
+        else:
+            client.ps = hangs  # type: ignore[method-assign]
+        rsp = await prompt_and_handle_tool_calls(console, client, M, request(), max_tool_rounds=3)
+        assert rsp.content == "a" and not rsp.failed
+    assert "context:" not in console.text()
+
+
+async def test_a_dialog_with_a_nearly_full_context_suggests_new(console, workdir, monkeypatch) -> None:
+    lines = iter(["hello", "!exit"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(lines))
+    client = FakeAsyncClient(streams=[reply(M, content="a")], running=[running_model(M, 30)])
+    assert await DialogCommand(YokeConfig(), client, console).execute(M, "")  # type: ignore[arg-type]
+    assert "enter '!new' to start a new dialogue" in console.text()
+
+
+async def test_a_large_tool_result_is_cut_for_the_model(console, monkeypatch) -> None:
+    monkeypatch.setattr(tether, "MAX_TOOL_RESULT_CHARS", 10)
+    calls = [tool_call("echo", {"text": "0123456789"}), tool_call("echo", {"text": "0123456789ab"})]
+    client = FakeAsyncClient(streams=[reply(M, tool_calls=calls), reply(M, content="ok")])
+    await prompt_and_handle_tool_calls(console, client, M, request(), max_tool_rounds=3)
+    results = [m["content"] for m in client.chat_requests()[1].messages if m["role"] == "tool"]
+    assert results == ["0123456789", "0123456789\n[cut to the first 10 of 12 characters]"]
+    assert "note: the result sent to the model is cut to the first 10 of 12 characters" in console.text()

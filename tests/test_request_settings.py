@@ -264,11 +264,11 @@ async def test_think_on_a_model_without_thinking_warns(console, workdir) -> None
     assert f"warning: think is set, but {M} does not list the thinking capability" in console.text()
 
 
-async def test_think_false_or_nothing_set_asks_the_server_nothing(console, workdir) -> None:
+async def test_think_false_or_nothing_set_asks_the_server_nothing_first(console, workdir) -> None:
     client = FakeAsyncClient(streams=[reply(M, content="a"), reply(M, content="b")])
     assert await query(console, client, config_with({"*": {"think": False}}))
     assert await query(console, client, YokeConfig())
-    assert [r.method for r in client.requests] == ["chat", "chat"]
+    assert [r.method for r in client.requests] == ["chat", "ps", "chat", "ps"]  # ps: check_context, after the reply
 
 
 async def test_unreadable_details_skip_the_checks(console, workdir) -> None:

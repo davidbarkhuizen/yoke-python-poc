@@ -100,5 +100,7 @@ class RawPromptResponse:
     failed: bool = field(default=False)
     failure_error: str = field(default="")
     failure_stacktrace: str = field(default="")
+    # The conversation has used most of the model's context (model_check.check_context).
+    context_nearly_full: bool = field(default=False)
     # The settings the request was sent with (request-settings workplan, K7).
     settings: RequestSettings = field(default_factory=RequestSettings)

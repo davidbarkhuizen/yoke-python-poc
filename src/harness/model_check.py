@@ -5,11 +5,13 @@
   maximum context, or `think` is on for a model without the `thinking` capability, and
   say when a `num_ctx` different from the loaded one will make the server reload the
   model. These are warnings and notes: the request still goes out, and the server decides.
+- `check_context`: after a reply, say when the conversation has used most of the context.
 
 The model's details (`show`) are read once per model per session and each warning is
 shown once: that cache is module state, like the raw log's, and `reset()` clears it.
 """
 
+import asyncio
 import json
 from dataclasses import dataclass
 
@@ -18,6 +20,7 @@ from ollama import AsyncClient, ResponseError
 from rich.console import Console
 
 from markdown.display import display_plain
+from model.model import PromptStats
 from request_settings import RequestSettings
 
 THINKING_CAPABILITY: str = "thinking"
@@ -125,3 +128,31 @@ async def check_request(console: Console, client: AsyncClient, model: str, setti
                 f"note: {model} is loaded with num_ctx {loaded}; this request asks for {settings.num_ctx}, "
                 "so the server reloads the model first",
             )
+
+
+CONTEXT_NEARLY_FULL: float = 0.8
+CONTEXT_CHECK_TIMEOUT_S: float = 5.0
+"""A server that stops answering must not hold up a reply that is already here."""
+
+
+async def check_context(console: Console, client: AsyncClient, model: str, stats: PromptStats | None) -> bool:
+    """Say when a conversation has used most of the context, and return whether it has.
+
+    When it is full, Ollama drops the oldest messages and says nothing (code review
+    2026-12-27, finding 11). This can't warn of a single message that is large enough to
+    push others out: the counts are taken after the server has dropped them.
+    """
+    if stats is None:
+        return False
+    try:
+        context: int | None = await asyncio.wait_for(loaded_context(client, model), CONTEXT_CHECK_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        return False
+
+    used: int = stats.prompt_eval_count + stats.eval_count
+    if not context or used < CONTEXT_NEARLY_FULL * context:
+        return False
+    display_plain(
+        console, f"context: {used:,} of {context:,} tokens used; older messages will be dropped when it is full"
+    )
+    return True
