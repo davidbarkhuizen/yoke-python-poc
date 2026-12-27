@@ -10,6 +10,7 @@ top of the raw model.
 
 - Python 3.10 or later (CI tests 3.10 and 3.14)
 - A reachable Ollama server with at least one model pulled
+- `arp-scan` (optional, only for the `arp-scan` helper in the launcher script)
 
 The default model, `qwen3.6:35b-a3b_think-code`, is `qwen3.6:35b-a3b` with a
 32k-token context window (Ollama's default is 4096, which a task with a few input
@@ -25,7 +26,6 @@ ollama create qwen3.6:35b-a3b_think-code -f setup/model_files/qwen3/qwen-3x6_35b
 It shares the base model's weights, so it adds no disk space; the larger context
 adds about 0.7 GB of memory when it is loaded. Any other model can be named with
 `ollama.default_model` or chosen at runtime with `use-model`.
-- `arp-scan` (optional, only for the `arp-scan` helper in the launcher script)
 
 Runtime dependencies are pinned in `requirements.txt` (`ollama`, `httpx`,
 `pydantic`, `dacite`, `aiofiles`, `rich`); development dependencies (`pytest`,
@@ -100,7 +100,8 @@ entry applies to every model; a model's own entry overrides it field by field
 ```
 
 - `num_ctx`: the context window, in tokens (a positive integer)
-- `think`: `true`, `false`, or a level, `"low"`, `"medium"` or `"high"`
+- `think`: `true`, `false`, or a level, `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`
+  (which levels work depends on the model)
 - `options`: any other Ollama option (`temperature`, `top_k`, `top_p`, `min_p`,
   `num_predict`, `seed`, ...). Set `num_ctx` and `think` as their own fields, not
   here. An unknown option name gets a warning at startup, because the server
@@ -329,7 +330,8 @@ Files are written under the run's `files/` folder only. A path that is absolute,
 leaves the folder (`../x`, or through a symlink) or names the folder itself is
 refused and reported (`refused: <path> (outside files/)`); a file that can't be
 written is reported as `failed:`; a block that never closes is written up to the
-end of the response and reported as `unterminated:`. The other files are still
+end of the response and reported as `unterminated:`; a path that comes twice is
+reported as `repeated:`, and the last one is kept. The other files are still
 written.
 
 ## Log

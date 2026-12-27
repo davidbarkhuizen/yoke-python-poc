@@ -7,7 +7,7 @@ import httpx
 import pytest
 from rich.console import Console
 
-from fakes import FakeAsyncClient, Wait, chunk, done, reply, running_model, tool_call
+from fakes import FakeAsyncClient, Wait, chunk, done, reply, running_model, shown_model, tool_call
 from harness import waiting
 from harness.tether import load_line, prompt, prompt_and_handle_tool_calls
 from harness.waiting import LOADING, READING, format_elapsed, phase_from_ps, waiting_status
@@ -240,3 +240,12 @@ async def test_a_short_load_prints_no_load_line(capsys, console) -> None:
 @pytest.mark.parametrize("seconds, text", [(0, "0:00"), (42.9, "0:42"), (190, "3:10"), (3725, "1:02:05")])
 def test_format_elapsed(seconds, text) -> None:
     assert format_elapsed(seconds) == text
+
+
+async def test_a_num_ctx_the_server_raises_does_not_read_as_loading(capsys) -> None:
+    client = FakeAsyncClient(
+        streams=[gap()], running=[running_model(M, 2048)], shown={M: shown_model(capabilities=["vision"])}
+    )
+    await prompt(terminal(), client, M, request(num_ctx=1024))
+    out = capsys.readouterr().out
+    assert READING in out and LOADING not in out

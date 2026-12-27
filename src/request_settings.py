@@ -16,7 +16,7 @@ from dacite import DaciteError, from_dict
 from ollama import Options
 
 DEFAULT_ENTRY: str = "*"
-THINK_LEVELS: tuple[str, ...] = ("low", "medium", "high")
+THINK_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 TASK_SETTINGS_FILE: str = "settings.json"
 
 # Options the server accepts that the pinned client's Options model lacks (R0; ollama-python #829 adds them).
@@ -94,17 +94,20 @@ def request_settings_from_dict(data: Any, where: str) -> tuple[RequestSettings, 
     return settings, unknown_key_warnings(data, RequestSettings, where) + check_request_settings(settings, where)
 
 
+def names_of_model(model: str) -> list[str]:
+    """The names that mean `model`, itself first: `foo` and `foo:latest` are the same model."""
+    if ":" not in model:
+        return [model, f"{model}:latest"]
+    if model.endswith(":latest"):
+        return [model, model.removesuffix(":latest")]
+    return [model]
+
+
 def settings_for_model(models: dict[str, RequestSettings], model: str) -> RequestSettings:
     """The `"*"` entry, with the model's own entry over it (K1). `foo` also finds `foo:latest`'s entry, and back."""
     base: RequestSettings = models.get(DEFAULT_ENTRY, RequestSettings())
 
-    candidates: list[str] = [model]
-    if ":" not in model:
-        candidates.append(f"{model}:latest")
-    elif model.endswith(":latest"):
-        candidates.append(model.removesuffix(":latest"))
-
-    for name in candidates:
+    for name in names_of_model(model):
         if name in models:
             return models[name].merged_over(base)
     return base

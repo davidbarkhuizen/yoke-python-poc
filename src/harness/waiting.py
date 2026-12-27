@@ -22,7 +22,8 @@ from rich.console import Console
 from rich.status import Status
 from rich.text import Text
 
-from request_settings import RequestSettings
+from harness.model_check import effective_context, model_details
+from request_settings import RequestSettings, names_of_model
 
 LOADING = "loading the model"
 READING = "reading the prompt"
@@ -41,18 +42,9 @@ def format_elapsed(seconds: float) -> str:
     return f"{minutes}:{secs:02d}"
 
 
-def _names(model: str) -> set[str]:
-    """`foo` and `foo:latest` name the same model."""
-    if ":" not in model:
-        return {model, f"{model}:latest"}
-    if model.endswith(":latest"):
-        return {model, model.removesuffix(":latest")}
-    return {model}
-
-
 def phase_from_ps(running, model: str, num_ctx: int | None) -> str:
-    """Loading until the model is listed (with the request's context, if it sets one)."""
-    names = _names(model)
+    """Loading until the model is listed (with the context the server loads for the request, if it sets one)."""
+    names = names_of_model(model)
     for m in running.models:
         if m.model in names or m.name in names:
             if num_ctx is None or m.context_length == num_ctx:
@@ -81,7 +73,11 @@ async def _show_and_poll(
     await asyncio.sleep(delay_s)
     while True:
         try:
-            text.phase = phase_from_ps(await client.ps(), text.model, num_ctx)
+            context: int | None = num_ctx
+            if num_ctx is not None:
+                # Already read by check_request, so this asks the server nothing.
+                context = effective_context(num_ctx, await model_details(client, text.model))
+            text.phase = phase_from_ps(await client.ps(), text.model, context)
         except Exception:
             pass  # the phase stays; the request itself reports a dead server
         # Drawn only after the first answer, so a loaded model never flashes "loading" (B2).

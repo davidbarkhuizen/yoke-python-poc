@@ -123,7 +123,7 @@ async def test_think_false_without_thinking_writes_no_thinking_file(console, wor
         ({"num_ctx": 0}, "num_ctx must be a positive integer"),
         ({"num_ctx": True}, "num_ctx must be a positive integer"),
         ({"num_ctx": 1.5}, "num_ctx"),
-        ({"think": "max"}, "think must be true, false or one of low, medium, high"),
+        ({"think": "huge"}, "think must be true, false or one of low, medium, high, xhigh, max"),
         ({"think": 1}, "think"),
         ({"options": {"num_ctx": 4}}, "set num_ctx as its own field"),
         ({"options": []}, "options"),
@@ -355,3 +355,54 @@ async def test_use_model_shows_the_new_models_settings(console) -> None:
     client = FakeAsyncClient(models=[listed_model("a:1"), listed_model("b:1")])
     assert await UseModelCommand(config, client, console, lambda m: None).execute("a:1", "b:1")  # type: ignore[arg-type]
     assert "settings for b:1: think false (config)" in console.text()
+
+
+# -- code review 2026-12-27, findings 10 and 12 ---------------------------------------------
+
+from harness.model_check import ModelDetails, effective_context  # noqa: E402
+from request_settings import names_of_model  # noqa: E402
+
+
+def test_names_of_model_puts_the_exact_name_first() -> None:
+    assert names_of_model("foo") == ["foo", "foo:latest"]
+    assert names_of_model("foo:latest") == ["foo:latest", "foo"]
+    assert names_of_model("foo:7b") == ["foo:7b"]
+
+
+async def test_the_reload_note_finds_an_untagged_model(console, workdir) -> None:
+    client = FakeAsyncClient(
+        streams=[reply("foo", content="a")], shown={"foo": shown_model()}, running=[running_model("foo:latest", 8192)]
+    )
+    command = QueryCommand(config_with({"*": {"num_ctx": 16384}}), client, console)  # type: ignore[arg-type]
+    assert await command.execute("foo", "hi")
+    assert "note: foo is loaded with num_ctx 8192; this request asks for 16384" in console.text()
+
+
+@pytest.mark.parametrize(
+    "num_ctx, capabilities, expected",
+    [
+        (1024, {"vision"}, 2048),
+        (1024, {"completion"}, 1024),
+        (8192, {"vision"}, 8192),
+        (999_999, {"vision"}, 262144),
+    ],
+)
+def test_effective_context(num_ctx, capabilities, expected) -> None:
+    assert effective_context(num_ctx, ModelDetails(262144, frozenset(capabilities))) == expected
+    assert effective_context(num_ctx, None) == num_ctx
+
+
+async def test_a_num_ctx_the_server_raises_gives_no_reload_note(console, workdir) -> None:
+    client = FakeAsyncClient(
+        streams=[reply(M, content="a")],
+        shown={M: shown_model(capabilities=["completion", "vision"])},
+        running=[running_model(M, 2048)],
+    )
+    assert await query(console, client, config_with({"*": {"num_ctx": 1024}}))
+    assert "note:" not in console.text()
+
+
+@pytest.mark.parametrize("level", ["low", "medium", "high", "xhigh", "max"])
+def test_think_levels(level) -> None:
+    settings, warnings = request_settings_from_dict({"think": level}, "here")
+    assert settings.think == level and warnings == []

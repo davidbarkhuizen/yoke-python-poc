@@ -22,6 +22,19 @@ included, and findings 13-15 are its own.
 
 The review made no code changes. Line numbers refer to `083c986`.
 
+**Status: every finding is fixed (2026-12-27).** Two parts are left open; see
+[`handover.md`](handover.md).
+
+| PR | Findings |
+| --- | --- |
+| #38 | 1, 8 |
+| #39 | 2, 3, 6, 13 |
+| #40 | 5, 15 |
+| #41 | 7, 11 |
+| #42 | 4, 9, 10, 12, 14 |
+
+The rest of this document describes the code before the fixes.
+
 ## Summary
 
 | # | Severity | Issue | Evidence | Fix |

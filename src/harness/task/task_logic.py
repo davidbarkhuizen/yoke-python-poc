@@ -24,7 +24,7 @@ def context_file_block_for_text_files(console, text_files: list[TextFile]) -> st
     display_text_as_markdown(
         console,
         dict_list_to_markdown_table(
-            [{"path": text_file.path, "size (chars)": str(len(text_file.text))} for text_file in text_files]
+            [{"path": f"`{text_file.path}`", "size (chars)": str(len(text_file.text))} for text_file in text_files]
         ),
     )
 

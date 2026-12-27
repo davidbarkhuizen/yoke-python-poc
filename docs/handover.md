@@ -1,10 +1,13 @@
 # Handover
 
 The current state only, for the next session. Rewrite this file rather than adding to
-it. Last written 2026-12-23.
+it. Last written 2026-12-27.
 
 ## State
 
+- **The second code review is worked through.**
+  [`code-review-2026-12-27.md`](code-review-2026-12-27.md): 15 findings, fixed in
+  #38–#42; the PR for each is listed at its top.
 - **The code-review workplan is finished.** Every stage, S0–S8, is merged (#10–#18).
   [`code-review-2026-12-21-workplan.md`](code-review-2026-12-21-workplan.md) has
   two coverage tables that give, for every finding and plan item, the PR that closed
@@ -27,7 +30,12 @@ it. Last written 2026-12-23.
 ## Open items
 
 1. **Waiting on the next `ollama` release** (see below).
-2. **Noted, not planned** (the client-timeout plan's "Not in this plan"; ask the
+2. **From the second review, not done:**
+   - Whether keeping the model's thinking between tool rounds (finding 7) improves
+     answers was not measured, only that it reaches the prompt. A real comparison is
+     a long run on jebel: check its power limits first (see below).
+   - The Raspberry Pi setup script (finding 9) was fixed but not run on a Pi.
+3. **Noted, not planned** (the client-timeout plan's "Not in this plan"; ask the
    owner first):
    - per-request timeouts
    - retrying a failed request
@@ -56,7 +64,9 @@ The small-fixes workplan is finished (#26–#30):
 - **Waiting on the next `ollama` release** (0.6.6 or 0.7, not out on 2026-12-21).
   Unreleased changes on `ollama-python` main:
   - #827: a stream that closes before `done` raises `ResponseError`. Copy this in
-    the fake, and add a test.
+    the fake, and add a test. `prompt` in `tether.py` must catch that error and treat it
+    as an incomplete reply (warn, mark failed, save), as it now does for a stream with
+    no final chunk; otherwise the partial reply is lost again.
   - #829: `Options` gains `min_p` and `draft_num_predict`. Then drop them from
     `SERVER_OPTIONS_MISSING_FROM_CLIENT` in `src/request_settings.py`.
 

@@ -21,6 +21,9 @@ class TaskCommand(AbstractHarnessCommand):
         if len(args) == 1:
             return self.usage_error("no user specification for the task")
 
+        if len(args) > 2:
+            return self.usage_error("name one task and one user specification")
+
         task: str = args[0]
         user_specification_name: str = args[1]
 
