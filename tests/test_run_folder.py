@@ -11,7 +11,7 @@ from harness import raw_log
 from harness.command.command_logic import execute_harness_command
 from harness.command.commands.dialog import DialogCommand
 from harness.command.commands.query import QueryCommand
-from harness.run_folder import new_run_folder
+from harness.run_folder import new_run_folder, save_run
 from harness.task.task_logic import execute_task
 from harness.tether import prompt_and_handle_tool_calls
 from model.model import ExtractedTextFile, RawPromptRequest, RawPromptResponse
@@ -210,3 +210,32 @@ async def test_a_files_folder_that_cannot_be_created_is_reported(workdir: Path, 
     monkeypatch.setattr(run_folder.os, "makedirs", no_space)
     assert await run_folder.save_run(console, rsp, workdir / "runs") is not None
     assert "error: could not write the extracted files to" in console.text()
+
+
+# -- extracted files (code review 2026-12-27, findings 12 and 14) ---------------------------
+
+
+def file_block(path: str, text: str) -> str:
+    return f"**`{path}`**\n```python\n{text}\n```\n\n"
+
+
+async def test_a_repeated_path_is_reported_and_the_last_one_kept(workdir: Path, console) -> None:
+    content = file_block("a.py", "first") + file_block("b.py", "other") + file_block("./a.py", "second")
+    rsp = RawPromptResponse(content=content, thinking="", tool_calls=[], message_history=[], stats=None)
+    folder = await save_run(console, rsp, workdir / "runs")
+    assert folder is not None and (folder / "files/a.py").read_text().strip() == "second"
+    assert console.text().count("repeated:") == 1
+    assert "repeated: ./a.py (replaces the earlier one)" in console.text()
+
+
+async def test_init_py_keeps_its_underscores_in_both_lists(workdir: Path, console) -> None:
+    from harness.task.task_logic import context_file_block_for_text_files
+    from model.model import TextFile
+
+    content = file_block("pkg/__init__.py", "x")
+    rsp = RawPromptResponse(content=content, thinking="", tool_calls=[], message_history=[], stats=None)
+    await save_run(console, rsp, workdir / "runs")
+    assert "- pkg/__init__.py" in console.text()
+
+    context_file_block_for_text_files(console, [TextFile("other/__init__.py", "x")])
+    assert "other/__init__.py" in console.text()

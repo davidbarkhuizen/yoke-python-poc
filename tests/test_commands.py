@@ -88,3 +88,12 @@ def test_every_usage_starts_with_the_command(console) -> None:
     for command in commands:
         assert command.usage.startswith(command.command)
         assert not hasattr(command, "name")
+
+
+async def test_task_rejects_extra_words(console) -> None:
+    from harness.command.commands.task import TaskCommand
+
+    client = FakeAsyncClient()
+    assert await TaskCommand(YokeConfig(), client, console).execute("m", "task spec extra words") is False  # type: ignore[arg-type]
+    assert "name one task and one user specification. usage: ! [task-name]" in console.text()
+    assert client.requests == []

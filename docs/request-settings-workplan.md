@@ -137,7 +137,8 @@ stage starts.
 - **Chosen:**
   - at load (`config.py`, through `ConfigError`, exit code 2, one line):
     - `num_ctx` a positive integer
-    - `think` a bool or one of `"low"`, `"medium"`, `"high"`
+    - `think` a bool or one of `"low"`, `"medium"`, `"high"` (since 2026-12-27 also `"xhigh"`
+      and `"max"`, which newer servers and models accept)
     - `options` a JSON object with no key that duplicates a typed field
     - an option name that isn't known gets a warning (K2)
   - before a request that sets `num_ctx` or turns `think` on, `client.show(model)`

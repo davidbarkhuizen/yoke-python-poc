@@ -7,9 +7,9 @@ RESPONSE_RULE: str = "-"
 COMMAND_RULE: str = "="
 """After each harness command."""
 TOOL_RULE: str = "-="
-# Above the model's thinking, as it streams (small-fixes workplan, N4).
-THINKING_RULE: str = "~"
 """Around a tool call."""
+THINKING_RULE: str = "~"
+"""Above the model's thinking, as it streams (small-fixes workplan, N4)."""
 
 
 def new_markdown_console() -> Console:

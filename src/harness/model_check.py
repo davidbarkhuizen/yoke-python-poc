@@ -21,9 +21,12 @@ from rich.console import Console
 
 from markdown.display import display_plain
 from model.model import PromptStats
-from request_settings import RequestSettings
+from request_settings import RequestSettings, names_of_model
 
 THINKING_CAPABILITY: str = "thinking"
+VISION_CAPABILITY: str = "vision"
+MIN_VISION_CONTEXT: int = 2048
+"""Ollama raises a smaller `num_ctx` to this for a multimodal model."""
 
 # Connection and server errors while gathering details: the checks are skipped, and the
 # request itself reports the problem through the one error handler.
@@ -92,10 +95,22 @@ async def loaded_context(client: AsyncClient, model: str) -> int | None:
         running = await client.ps()
     except DETAIL_ERRORS:
         return None
+    names: list[str] = names_of_model(model)
     for m in running.models:
-        if m.model == model or m.name == model:
+        if m.model in names or m.name in names:
             return m.context_length
     return None
+
+
+def effective_context(num_ctx: int, details: ModelDetails | None) -> int:
+    """The context the server will load for `num_ctx`: raised to its minimum, or lowered to the model's maximum."""
+    if details is None:
+        return num_ctx
+    if VISION_CAPABILITY in details.capabilities:
+        num_ctx = max(num_ctx, MIN_VISION_CONTEXT)
+    if details.max_context is not None:
+        num_ctx = min(num_ctx, details.max_context)
+    return num_ctx
 
 
 def _show_once(console: Console, text: str) -> None:
@@ -122,7 +137,7 @@ async def check_request(console: Console, client: AsyncClient, model: str, setti
 
     if settings.num_ctx is not None:
         loaded: int | None = await loaded_context(client, model)
-        if loaded is not None and loaded != settings.num_ctx:
+        if loaded is not None and loaded != effective_context(settings.num_ctx, details):
             display_plain(
                 console,
                 f"note: {model} is loaded with num_ctx {loaded}; this request asks for {settings.num_ctx}, "

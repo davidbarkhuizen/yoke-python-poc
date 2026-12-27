@@ -1,4 +1,6 @@
 #!/bin/bash
+set -eo pipefail
+cd "$(dirname "$0")"
 
 MODEL="qwen2.5:1.5b"
 
@@ -7,7 +9,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 
 echo "creating a systemd override to limit RAM usage and enable efficiency features"
 sudo mkdir -p /etc/systemd/system/ollama.service.d
-sudo cat ollama-systemd-service.conf >> /etc/systemd/system/ollama.service.d/override.conf
+sudo cp ollama-systemd-service.conf /etc/systemd/system/ollama.service.d/override.conf
 
 echo "restarting ollama daemon to pick up new config"
 sudo systemctl daemon-reload

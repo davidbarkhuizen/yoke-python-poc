@@ -51,7 +51,8 @@ async def query_llm(query: str) -> str:
     try:
         return await post_query(query)
     except httpx.HTTPError as e:
-        return f"error querying LLM service at {service_url()}: {e}"
+        # call_tool turns this into an error result, which call-tool reports as a failure.
+        raise RuntimeError(f"no answer from the LLM service at {service_url()}: {type(e).__name__}: {e}") from e
 
 
 def new_tool() -> Tool:

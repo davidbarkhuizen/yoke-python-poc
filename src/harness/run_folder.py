@@ -50,6 +50,7 @@ class FunctionEncoder(json.JSONEncoder):
 async def write_extracted_files(console, files: list[ExtractedTextFile], files_folder_path: Path) -> list[str]:
     """Write each file under `files_folder_path` (W5). Returns the paths that were not written."""
     not_written: list[str] = []
+    written: set[Path] = set()
     for text_file in files:
         target: Path | None = safe_child_path(files_folder_path, text_file.path)
         if target is None:
@@ -62,6 +63,9 @@ async def write_extracted_files(console, files: list[ExtractedTextFile], files_f
             display_plain(console, f"failed: {text_file.path}: {e}")
             not_written.append(text_file.path)
             continue
+        if target in written:
+            display_plain(console, f"repeated: {text_file.path} (replaces the earlier one)")
+        written.add(target)
         if not text_file.terminated:
             display_plain(console, f"unterminated: {text_file.path}")
     return not_written
@@ -110,7 +114,8 @@ async def save_run(console, rsp: RawPromptResponse, root: Path, now: datetime | 
 
     display_text_as_markdown(console, f"{len(embedded_text_files)} embedded text files extracted from response")
     for text_file in embedded_text_files:
-        display_text_as_markdown(console, f"- {text_file.path}")
+        # Not as markdown, which would show __init__.py as init.py.
+        display_plain(console, f"- {text_file.path}")
 
     files_folder_path: Path = folder_path / "files"
     try:

@@ -7,15 +7,12 @@ from config import YokeConfig, settings_for
 from harness.model_check import settings_line
 from harness.command.abstract import AbstractHarnessCommand, split_args
 from markdown.display import display_error, display_plain
+from request_settings import names_of_model
 
 
 def match_model_name(requested: str, available: list[str]) -> str | None:
-    """The available name `requested` refers to: itself, or `requested:latest` when it has no tag (E7)."""
-    if requested in available:
-        return requested
-    if ":" not in requested and f"{requested}:latest" in available:
-        return f"{requested}:latest"
-    return None
+    """The available name `requested` refers to: itself, or the same model with or without `:latest` (E7)."""
+    return next((name for name in names_of_model(requested) if name in available), None)
 
 
 class UseModelCommand(AbstractHarnessCommand):

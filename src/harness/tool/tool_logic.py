@@ -1,6 +1,8 @@
 import inspect
+import math
 import traceback
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import Any, get_type_hints
 
 from ollama import Message
 
@@ -12,6 +14,44 @@ from model.model import Tool, ToolResult
 def _error(console, message: str) -> ToolResult:
     display_error(console, message)
     return ToolResult(text=f"error: {message}", is_error=True)
+
+
+def as_number(value: Any, whole: bool) -> int | float | None:
+    """`value` as a finite number, whole if asked for, or None if it isn't one. `"3"` is 3; True is not 1."""
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            try:
+                value = float(value)
+            except ValueError:
+                return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        if whole:
+            return int(value) if value.is_integer() else None
+    return value
+
+
+def with_numbers(function: Callable, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments, with those for `int` and `float` parameters made numbers. Raises TypeError if one isn't.
+
+    Python's operators accept some strings, so `add("3", "4")` would give the model "34".
+    """
+    hints: dict[str, Any] = get_type_hints(function)
+    checked: dict[str, Any] = dict(arguments)
+    for name, value in arguments.items():
+        if hints.get(name) not in (int, float):
+            continue
+        whole: bool = hints[name] is int
+        number: int | float | None = as_number(value, whole)
+        if number is None:
+            raise TypeError(f"{name} must be a {'whole ' if whole else ''}number, not {value!r}")
+        checked[name] = number
+    return checked
 
 
 async def call_tool(console, tools: list[Tool], tool_call: Message.ToolCall) -> ToolResult:
@@ -40,11 +80,12 @@ async def call_tool(console, tools: list[Tool], tool_call: Message.ToolCall) -> 
 
     try:
         inspect.signature(tool_fn).bind(**tool_call_arguments)
+        checked_arguments: dict[str, Any] = with_numbers(tool_fn, tool_call_arguments)
     except TypeError as e:
         return _error(console, f"bad arguments for {target_tool_name}: {e}")
 
     try:
-        tool_call_result = await tool_fn(**tool_call_arguments)
+        tool_call_result = await tool_fn(**checked_arguments)
     except Exception as e:
         display_plain(console, traceback.format_exc())
         return _error(console, f"{target_tool_name} failed: {type(e).__name__}: {e}")
