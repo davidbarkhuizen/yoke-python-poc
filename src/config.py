@@ -1,11 +1,18 @@
 import json
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from typing import Any
 
 from dacite import DaciteError, from_dict
 
-from request_settings import DEFAULT_ENTRY, RequestSettings, SettingsError, check_request_settings, settings_for_model
+from request_settings import (
+    DEFAULT_ENTRY,
+    RequestSettings,
+    SettingsError,
+    check_request_settings,
+    settings_for_model,
+    unknown_key_warnings,
+)
 
 CONFIG_FILE_PATH = "./yoke.config.json"
 
@@ -69,8 +76,14 @@ def load_config_from_json_file(json_file_path: str) -> YokeConfig:
     """Load a config file. Raises FileNotFoundError if it's missing and ConfigError if it's invalid."""
 
     try:
-        with open(json_file_path) as f:
+        with open(json_file_path, encoding="utf-8") as f:
             data: Any = json.load(f)
+    except FileNotFoundError:
+        raise
+    except OSError as e:
+        raise ConfigError(f"{json_file_path} can't be read: {e.strerror or e}") from e
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"{json_file_path} is not valid UTF-8: {e}") from e
     except json.JSONDecodeError as e:
         raise ConfigError(f"{json_file_path} is invalid: {e}") from e
 
@@ -87,10 +100,17 @@ def load_config_from_json_file(json_file_path: str) -> YokeConfig:
         if value is not None and (isinstance(value, bool) or value <= 0):
             raise ConfigError(f"{json_file_path} is invalid: ollama.{name} must be a positive number, not {value!r}")
 
-    warnings: list[str] = []
+    warnings: list[str] = unknown_key_warnings(data, YokeConfig, "")
+    for section in fields(config):
+        value = getattr(config, section.name)
+        if is_dataclass(value):
+            warnings.extend(unknown_key_warnings(data.get(section.name, {}), type(value), section.name))
     for name, settings in config.models.items():
+        where: str = f"models[{name!r}]"
+        if "models" in data:
+            warnings.extend(unknown_key_warnings(data["models"][name], RequestSettings, where))
         try:
-            warnings.extend(check_request_settings(settings, f"models[{name!r}]"))
+            warnings.extend(check_request_settings(settings, where))
         except SettingsError as e:
             raise ConfigError(f"{json_file_path} is invalid: {e}") from e
     for warning in warnings:

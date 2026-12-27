@@ -206,6 +206,21 @@ async def test_bad_task_file_stops_only_that_task(workdir, console, bad) -> None
     assert len(errors) == 1 and "settings.json" in errors[0]
 
 
+async def test_an_unknown_key_in_a_task_file_warns_and_the_task_runs(workdir, console) -> None:
+    rsp, client = await run_task(workdir, console, YokeConfig(), json.dumps({"numctx": 8192}))
+    assert rsp is not None and len(client.chat_requests()) == 1
+    assert "warning: system/task/t/settings.json: unknown key numctx; it has no effect" in console.text()
+
+
+async def test_a_task_file_that_is_not_utf8_stops_only_that_task(workdir, console) -> None:
+    make_task(workdir, None)
+    (workdir / "system/task/t/settings.json").write_bytes(b'{"think": "\xff"}')
+    client = FakeAsyncClient()
+    assert await execute_task(YokeConfig(), client, console, M, "t", "spec") is None  # type: ignore[arg-type]
+    assert client.chat_requests() == []
+    assert "error: system/task/t/settings.json is not valid UTF-8:" in console.text()
+
+
 async def test_queries_never_read_task_files(workdir, console) -> None:
     make_task(workdir, json.dumps({"think": False}))
     client = FakeAsyncClient(streams=[reply(M, content="a")])
