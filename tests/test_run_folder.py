@@ -8,12 +8,13 @@ import pytest
 from config import FoldersConfig, LogConfig, YokeConfig
 from fakes import FakeAsyncClient, Wait, chunk, reply, tool_call
 from harness import raw_log
+from harness.command.command_logic import execute_harness_command
 from harness.command.commands.dialog import DialogCommand
 from harness.command.commands.query import QueryCommand
 from harness.run_folder import new_run_folder
 from harness.task.task_logic import execute_task
 from harness.tether import prompt_and_handle_tool_calls
-from model.model import RawPromptRequest
+from model.model import ExtractedTextFile, RawPromptRequest, RawPromptResponse
 
 M = "m"
 NOW = datetime(2026, 12, 21, 14, 3, 5)
@@ -146,3 +147,66 @@ async def test_harness_writes_the_log_where_the_config_says(workdir: Path, conso
     await harness_llm(FakeAsyncClient(streams=[reply(config.ollama.default_model, content="x")]), config)  # type: ignore[arg-type]
     assert len(log_entries(workdir / "mylogs")) == 1
     assert not (workdir / "log.log").exists()
+
+
+# -- a log or run folder that can't be written (code review 2026-12-27, findings 2 and 13) --
+
+
+@pytest.fixture
+def unwritable_log(workdir: Path) -> None:
+    (workdir / "logs").write_text("a file where the folder should be")
+    raw_log.configure(workdir / "logs")
+
+
+LOG_WARNING = "warning: could not write the raw log:"
+
+
+async def test_a_reply_is_saved_when_the_log_cannot_be_written(workdir: Path, console, unwritable_log) -> None:
+    command = QueryCommand(YokeConfig(), FakeAsyncClient(streams=[reply(M, content="kept")]), console)  # type: ignore[arg-type]
+    assert await execute_harness_command(console, M, command, "q")
+    (output,) = (workdir / "user/query").rglob("output.md")
+    assert output.read_text() == "kept"
+    assert LOG_WARNING in console.text() and "error:" not in console.text()
+
+
+async def test_a_connection_error_is_still_reported_when_the_log_cannot_be_written(console, unwritable_log) -> None:
+    command = QueryCommand(YokeConfig(), FakeAsyncClient(unreachable=True), console)  # type: ignore[arg-type]
+    assert not await execute_harness_command(console, M, command, "q")
+    assert LOG_WARNING in console.text()
+    assert "error: cannot reach ollama at localhost:11434" in console.text()
+
+
+async def test_a_cancel_still_says_cancelled_when_the_log_cannot_be_written(console, unwritable_log) -> None:
+    import asyncio
+
+    command = QueryCommand(YokeConfig(), FakeAsyncClient(streams=[[chunk(M, content="part"), Wait(30)]]), console)  # type: ignore[arg-type]
+    task = asyncio.ensure_future(execute_harness_command(console, M, command, "q"))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert await task is False
+    assert LOG_WARNING in console.text()
+    assert "cancelled" in console.text() and "error:" not in console.text()
+
+
+async def test_a_failed_save_keeps_the_dialog_and_its_history(workdir: Path, console, monkeypatch) -> None:
+    (workdir / "user").mkdir()
+    (workdir / "user/dialog").write_text("a file where the folder should be")
+    lines = iter(["one", "two", "!exit"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(lines))
+    client = FakeAsyncClient(streams=[reply(M, content="a"), reply(M, content="b")])
+    assert await DialogCommand(YokeConfig(), client, console).execute(M, "")  # type: ignore[arg-type]
+    assert console.text().count("error: could not save the run under user/dialog:") == 2
+    assert [m["content"] for m in client.chat_requests()[1].messages] == ["one", "a", "two"]
+
+
+async def test_a_files_folder_that_cannot_be_created_is_reported(workdir: Path, console, monkeypatch) -> None:
+    from harness import run_folder
+
+    def no_space(*args, **kwargs) -> None:
+        raise OSError(28, "No space left on device")
+
+    rsp = RawPromptResponse(content="", thinking="", tool_calls=[], message_history=[], stats=None)
+    monkeypatch.setattr(run_folder, "extract_embedded_text_files_from_markdown", lambda _: [ExtractedTextFile("a.py", "x")])
+    monkeypatch.setattr(run_folder.os, "makedirs", no_space)
+    assert await run_folder.save_run(console, rsp, workdir / "runs") is not None
+    assert "error: could not write the extracted files to" in console.text()

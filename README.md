@@ -189,6 +189,8 @@ exactly as typed.
 Within `dialog`, enter `!new` to clear the conversation history, and `!exit` or
 Ctrl-D to return to the main prompt. Ctrl-C at the dialog prompt clears the line;
 during a response it cancels that turn, and the history stays as it was before it.
+A connection or server error drops only that turn in the same way, so you can try
+again.
 
 Errors are shown as one line starting `error:`. If the Ollama server can't be
 reached, the command says `cannot reach ollama at host:port`.
@@ -269,6 +271,13 @@ Ctrl-C), and is shown only on a terminal: piped output gets none of it. When the
 model had to be loaded first, the token counts are followed by
 `model loaded in N seconds`.
 
+A reply that isn't whole gets a line after the token counts, and the run is saved but
+marked failed:
+
+- `warning: the reply was cut off (length)`: it reached `num_predict` or the end of
+  the context
+- `warning: the stream ended without a final chunk; the reply may be incomplete`
+
 Each run folder may contain:
 
 | File | Contents |
@@ -281,7 +290,8 @@ Each run folder may contain:
 
 Every run gets a new folder. A second run in the same second gets
 `<HHMMSS>-02`, then `-03`, and so on, so the folders sort in order. The harness
-prints the folder at the end of each run.
+prints the folder at the end of each run. If the folder can't be created, an `error:`
+line says so; the reply is then only on the screen and in the [log](#log).
 
 ### Files in the model's response
 
@@ -316,7 +326,8 @@ Every request to the model is appended to `<log.root_folder>/<YYYYMMDD>.log`
 (`log/` by default), every tool round included, and failed or cancelled requests
 too. Each entry starts with a header line giving the time, the model, the tool
 round, and the `think` and `options` sent (`null` = not sent), followed by the raw
-response chunks.
+response chunks. If the log can't be written, a `warning:` line says so and the
+request carries on.
 
 ## Tools
 

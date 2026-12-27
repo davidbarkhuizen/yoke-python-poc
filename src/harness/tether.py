@@ -6,7 +6,7 @@ from harness import raw_log
 from harness.model_check import check_request
 from harness.tool.tool_logic import call_tool
 from harness.waiting import waiting_status
-from markdown.display import RESPONSE_RULE, THINKING_RULE, display_error, rule
+from markdown.display import RESPONSE_RULE, THINKING_RULE, display_error, display_plain, rule
 from model.model import ChatRole, PromptStats, RawPromptRequest, RawPromptResponse, ToolResult
 
 
@@ -67,6 +67,15 @@ LOAD_LINE_FROM_S = 1.0
 def load_line(stats: PromptStats) -> str | None:
     if stats.load_duration_s >= LOAD_LINE_FROM_S:
         return f"model loaded in {stats.load_duration_s:.1f} seconds"
+    return None
+
+
+def incomplete_reply(stats: PromptStats | None) -> str | None:
+    """Why a reply that ended without an error is still not whole, or None if it is."""
+    if stats is None:
+        return "the stream ended without a final chunk; the reply may be incomplete"
+    if stats.done_reason == "length":
+        return "the reply was cut off (length)"
     return None
 
 
@@ -174,8 +183,14 @@ async def prompt(
         if chat_response.get("done", False):
             rsp_stats = prompt_stats_from_chat_response(model, chat_response)
 
+    def write_raw_log(failure: BaseException | None = None) -> None:
+        """The log is a diagnostic aid: failing to write it never costs the reply, or hides an error."""
+        try:
+            raw_log.write(model, tool_round, chat_responses, failure, rq.settings)
+        except OSError as e:
+            display_plain(console, f"warning: could not write the raw log: {e}")
+
     tools: list[Callable] = [tool.function for tool in rq.tools]
-    failure: BaseException | None = None
     try:
         stream = await client.chat(
             model=model,
@@ -194,15 +209,13 @@ async def prompt(
                 handle(chat_response)
 
     except BaseException as e:
-        # Connection and server errors go on to the one handler, execute_harness_command.
-        failure = e
+        # Connection and server errors go on to the caller, which words them with
+        # request_error_message. Its line starts on a line of its own, after Ctrl-C too.
+        out.end_line()
+        write_raw_log(e)
         raise
 
-    finally:
-        # After a failure or Ctrl-C too, the handler's line starts on a line of its own.
-        out.end_line()
-        raw_log.write(model, tool_round, chat_responses, failure, rq.settings)
-
+    out.end_line()
     if len(rsp_content_text) != 0:
         out.line(rule(RESPONSE_RULE))
 
@@ -216,6 +229,12 @@ async def prompt(
         loaded: str | None = load_line(rsp_stats)
         if loaded is not None:
             out.line(loaded)
+
+    incomplete: str | None = incomplete_reply(rsp_stats)
+    if incomplete is not None:
+        out.line(f"warning: {incomplete}")
+
+    write_raw_log()
 
     return new_raw_prompt_response()
 
@@ -240,7 +259,8 @@ async def prompt_and_handle_tool_calls(
 
     At the cap, every pending tool call is answered with an error, and one last request
     goes out with no tools, so the model answers from what it has and the history stays
-    consistent (every tool call answered). That response is marked failed.
+    consistent (every tool call answered). That response is marked failed, and so is a
+    last response that is incomplete.
     """
 
     await check_request(console, client, model, rq.settings)
@@ -296,5 +316,11 @@ async def prompt_and_handle_tool_calls(
             tool_round=rounds,
             show_waiting=show_waiting,
         )
+
+    # Only now: marked any earlier, a cut-off round's tool calls would go unanswered.
+    incomplete: str | None = incomplete_reply(rsp.stats)
+    if incomplete is not None and not rsp.failed:
+        rsp.failed = True
+        rsp.failure_error = incomplete
 
     return rsp
