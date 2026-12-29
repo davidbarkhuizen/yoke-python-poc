@@ -1,6 +1,6 @@
 # Code review — 2026-12-21
 
-A review of the whole of yoke at `e2cf575` (main, 2026-12-21), looking for logical
+A review of the whole of yoke-python-poc at `e2cf575` (main, 2026-12-21), looking for logical
 errors, inconsistencies, gaps, and code that is not DRY. Scope: everything under
 `src/` (~1.7k lines), the `yoke` launcher, `yoke.config.json`, `pyrightconfig.json`,
 `.zed/settings.json`, `README.md`, the task prompts under `system/task/`, and

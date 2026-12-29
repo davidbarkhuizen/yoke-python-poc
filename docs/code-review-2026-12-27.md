@@ -1,6 +1,6 @@
 # Code review — 2026-12-27
 
-A second review of the whole of yoke, at `083c986` (main, 2026-12-23), after the
+A second review of the whole of yoke-python-poc, at `083c986` (main, 2026-12-23), after the
 fixes that followed [`code-review-2026-12-21.md`](code-review-2026-12-21.md). Scope:
 everything under `src/`, the `yoke` launcher, `setup/`, the task prompts, the config
 and the README.
@@ -265,7 +265,7 @@ Three consequences:
 
 When a chat doesn't fit in `num_ctx`, Ollama removes messages from the front until it
 does, keeping system messages and the last message (source: `server/prompt.go`,
-`chatPrompt`). The only trace is a debug line in the server's own log. yoke doesn't
+`chatPrompt`). The only trace is a debug line in the server's own log. yoke-python-poc doesn't
 notice either. Live, with `num_ctx` 2048:
 
 | Request | Result |
@@ -295,7 +295,7 @@ result can push messages out with no warning, because the count is taken after t
 server has dropped them; in the example above it would be 58% of the context. So also
 limit the size of tool results, `search_internet`'s first.
 
-`ollama` 0.6.5's `chat()` has no `truncate` parameter, so yoke can't ask the server to
+`ollama` 0.6.5's `chat()` has no `truncate` parameter, so yoke-python-poc can't ask the server to
 refuse instead.
 
 **Tests to add:** the line appears above the threshold and not below it; nothing is
@@ -411,7 +411,7 @@ and a file that isn't UTF-8.
 - **`num_ctx` below 2048 gives false messages** (`src/harness/model_check.py:122`,
   `src/harness/waiting.py:58`). Ollama raises `num_ctx` to at least 2048 for multimodal
   models (source: `server/sched.go`), and the default model is one: a request for 1024
-  loaded 2048 (live). yoke compares the two numbers exactly, so every request gets the
+  loaded 2048 (live). yoke-python-poc compares the two numbers exactly, so every request gets the
   "server reloads the model first" note, and the waiting line says "loading the model"
   the whole time (reproduced with the fake client). A `num_ctx` above the model's
   maximum should do the same, since the server lowers it (source: `effectiveContext`).
@@ -423,7 +423,7 @@ and a file that isn't UTF-8.
   `"max"` as well as `"low"`, `"medium"` and `"high"` for models that don't declare
   their own levels (source: `api/types.go`, `ValidateLegacyThinking`). It makes no
   difference for the default model, which only knows on and off. Qwen 3.8 also has
-  `"xhigh"`, which yoke refuses too. Allowing more levels changes K5 of the
+  `"xhigh"`, which yoke-python-poc refuses too. Allowing more levels changes K5 of the
   request-settings workplan and README line 96.
 - **`query_llm` failures look like results**
   (`src/harness/tool/tools/query/llm/tool.py:53`): it returns the error as text, so
