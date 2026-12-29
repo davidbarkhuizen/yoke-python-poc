@@ -9,7 +9,7 @@ from harness.yoke import yoke
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="yoke", description="yoke: a command-line harness for Ollama models")
+    parser = argparse.ArgumentParser(prog="yoke", description="yoke-python-poc: a command-line harness for Ollama models")
     parser.add_argument(
         "--config",
         metavar="PATH",

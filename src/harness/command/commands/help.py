@@ -29,7 +29,7 @@ class HelpCommand(AbstractHarnessCommand):
             return self.usage_error("takes no arguments")
 
         display_text_as_markdown(self.console, "```----------------------------------------```")
-        display_text_as_markdown(self.console, "```Yoke LLM Harness. 2026. David Barkhuizen```")
+        display_text_as_markdown(self.console, "```yoke-python-poc LLM Harness. 2026. David Barkhuizen```")
         display_text_as_markdown(self.console, "```----------------------------------------```")
 
         command_usages = sorted(

@@ -1,6 +1,6 @@
-# Yoke
+# yoke-python-poc
 
-Yoke is a command-line harness for driving a local [Ollama](https://ollama.com)
+yoke-python-poc is a command-line harness for driving a local [Ollama](https://ollama.com)
 language model through structured, file-based workflows. It keeps system prompts,
 user specifications, input files, and generated outputs cleanly separated on
 disk, and adds tool-calling, reusable task templates, and an interactive REPL on
